@@ -1,0 +1,352 @@
+---
+title: "Analisi Regressione Immobiliare"
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.width = 8,
+  fig.height = 6
+)
+library(GGally)
+library(lmtest)
+library(car)
+```
+
+```{r caricamento e pulizia dati}
+# Caricamento del dataset completo
+data_full <- read.csv2("kc_house_data.csv", sep = ",")
+
+# Selezione delle colonne principali
+selected_cols <- c("id", "date", "price", "bedrooms", "bathrooms", 
+                   "sqft_living", "sqft_lot", "floors", "waterfront", "view")
+
+data <- data_full[, selected_cols]
+summary(data)
+dim(data)
+
+# Conversione dei tipi di dato
+data$price     <- as.numeric(gsub(",", ".", as.character(data$price)))
+data$bathrooms <- as.numeric(gsub(",", ".", as.character(data$bathrooms)))
+data$floors    <- as.numeric(gsub(",", ".", as.character(data$floors)))
+
+# Pulizia valori mancanti ed eliminazione outlier bedrooms
+data <- na.omit(data)
+data <- data[data$bedrooms < 30, ]
+```
+
+```{r scatterplot e matrice di correlazione}
+summary(data)
+num_cols <- c("price", "bedrooms", "bathrooms", "sqft_living", "sqft_lot", "floors", "view")
+cor_matrix <- cor(data[, num_cols])
+round(cor_matrix, 2)
+
+set.seed(123)
+
+idx_1000 <- sample(1:nrow(data), 1000)
+d <- data[idx_1000, ]
+
+d$waterfront <- factor(d$waterfront, levels = c(0, 1), labels = c("No", "Yes"))
+d$view       <- factor(d$view)
+
+#cor_matrix_samp <- cor(d[, num_cols])
+#round(cor_matrix_samp, 2)
+```
+
+```{r grafico delle relazioni bivariate}
+ggpairs(d[, c("price", "sqft_living", "sqft_lot", "bedrooms", "bathrooms", "waterfront", "view")],
+        lower = list(continuous = wrap("points", alpha = 0.3, size = 0.8)),
+        diag = list(continuous = wrap("densityDiag", fill = "lightblue", alpha = 0.5)),
+        title = "Analisi Esplorativa Bivariata (n = 1000)")
+```
+
+
+
+```{r trasformazione logaritmica}
+d$log_price       <- log(d$price)
+d$log_sqft_living <- log(d$sqft_living)
+d$log_sqft_lot    <- log(d$sqft_lot)
+
+ggpairs(d[, c("log_price", "log_sqft_living", "log_sqft_lot", "bedrooms", "bathrooms")],
+        lower = list(continuous = wrap("points", alpha = 0.3, size = 0.8)),
+        diag = list(continuous = wrap("densityDiag", fill = "lightgreen", alpha = 0.5)),
+        title = "Analisi Bivariata Variabili Quantitative Trasformate (n = 1000)")
+
+```
+
+```{r analisi variabili qualitative e categoriali}
+
+d$bed_cat <- cut(d$bedrooms, 
+                 breaks = c(-Inf, 2, 3, 4, Inf), 
+                 labels = c("<=2", "3", "4", ">=5"))
+
+d$floors_cat <- cut(d$floors, 
+                    breaks = c(0, 1, 1.5, 2, Inf), 
+                    labels = c("1", "1.5", "2", ">=2.5"))
+
+d$view_bin <- factor(ifelse(as.numeric(as.character(d$view)) == 0, "No", "Yes"))
+d$view_num <- as.numeric(as.character(d$view))
+
+cat("--- Frequenze waterfront ---\n")
+print(table(d$waterfront))
+
+cat("\n--- Frequenze view_bin ---\n")
+print(table(d$view_bin))
+
+cat("\n--- Frequenze bed_cat ---\n")
+print(table(d$bed_cat))
+
+cat("\n--- Frequenze floors_cat ---\n")
+print(table(d$floors_cat))
+```
+
+
+```{r distribuzione dei prezzi rispetto alle categoriali}
+par(mfrow = c(2, 3))
+boxplot(log_price ~ waterfront, data = d, col = "lightblue", 
+        main = "log_price vs waterfront", xlab = "waterfront", ylab = "log(price)")
+boxplot(log_price ~ view, data = d, col = "lavender", 
+        main = "log_price vs view", xlab = "view", ylab = "log(price)")
+boxplot(log_price ~ factor(floors), data = d, col = "wheat", 
+        main = "log_price vs floors", xlab = "floors", ylab = "log(price)")
+boxplot(log_price ~ factor(bedrooms), data = d, col = "lightcyan", 
+        main = "log_price vs bedrooms", xlab = "bedrooms", ylab = "log(price)")
+boxplot(log_price ~ factor(round(bathrooms)), data = d, col = "lightpink", 
+        main = "log_price vs bathrooms (arrotondati)", xlab = "bathrooms", ylab = "log(price)")
+par(mfrow = c(1, 1))
+```
+
+```{r modelli lineari semplici}
+fit1    <- lm(log_price ~ log_sqft_living, data = d)
+fit_wf  <- lm(log_price ~ waterfront, data = d)
+fit_view<- lm(log_price ~ view_bin, data = d)
+
+summary(fit1)
+summary(fit_wf)
+summary(fit_view)
+```
+
+```{r diagnostica dei modelli semplici}
+par(mfrow = c(3, 2))
+plot(fit1, which = 1, main = "fit1: Res vs Fitted")
+plot(fit1, which = 2, main = "fit1: Q-Q Plot")
+
+plot(fit_wf, which = 1, main = "fit_wf: Res vs Fitted")
+plot(fit_wf, which = 2, main = "fit_wf: Q-Q Plot")
+
+plot(fit_view, which = 1, main = "fit_view: Res vs Fitted")
+plot(fit_view, which = 2, main = "fit_view: Q-Q Plot")
+par(mfrow = c(1, 1))
+```
+```{r modelli lineari multipli}
+fit_2A <- lm(log_price ~ log_sqft_living + waterfront, data = d)
+fit_2B <- lm(log_price ~ log_sqft_living + waterfront + view_bin, data = d)
+
+summary(fit_2A)
+summary(fit_2B)
+anova(fit_2A, fit_2B)
+```
+
+```{r analisi dei residui di fit_2B}
+res_2B <- resid(fit_2B)
+par(mfrow = c(2, 2))
+plot(d$log_sqft_lot, res_2B, pch = 16, col = rgb(0,0,0,0.2),
+     xlab = "log(sqft_lot)", ylab = "Residui fit_2B", main = "Residui vs log(sqft_lot)")
+abline(h = 0, col = "red", lty = 2)
+lines(lowess(d$log_sqft_lot, res_2B), col = "blue", lwd = 2)
+
+plot(d$bathrooms, res_2B, pch = 16, col = rgb(0,0,0,0.2),
+     xlab = "bathrooms", ylab = "Residui fit_2B", main = "Residui vs bathrooms")
+abline(h = 0, col = "red", lty = 2)
+lines(lowess(d$bathrooms, res_2B), col = "blue", lwd = 2)
+
+boxplot(res_2B ~ d$bed_cat, col = "lightcyan",
+        xlab = "bed_cat", ylab = "Residui fit_2B", main = "Residui vs bed_cat")
+abline(h = 0, col = "red", lty = 2)
+
+boxplot(res_2B ~ d$floors_cat, col = "wheat",
+        xlab = "floors_cat", ylab = "Residui fit_2B", main = "Residui vs floors_cat")
+abline(h = 0, col = "red", lty = 2)
+par(mfrow = c(1, 1))
+
+```
+
+```{r modelli 3A, 3B, 3C}
+fit_3A <- lm(log_price ~ log_sqft_living + waterfront + view_bin + bathrooms, data = d)
+fit_3B <- lm(log_price ~ log_sqft_living + waterfront + view_bin + bathrooms + floors_cat, data = d)
+fit_3C <- lm(log_price ~ log_sqft_living + waterfront + view_bin + bathrooms + floors_cat + bed_cat, data = d)
+
+summary(fit_3A)
+summary(fit_3B)
+summary(fit_3C)
+
+anova(fit_2B, fit_3A, fit_3B, fit_3C)
+
+```
+```{r veridiche diagnostiche su fit_3C}
+shapiro.test(rstandard(fit_3C))
+bptest(fit_3C)
+vif(fit_3C)
+```
+
+```{r Analisi delle Interazioni e Diagnostica Outlier}
+fit_int_wf   <- lm(log_price ~ log_sqft_living * waterfront + view_bin + bathrooms + floors_cat + bed_cat, data = d)
+fit_int_view <- lm(log_price ~ log_sqft_living * view_bin + waterfront + bathrooms + floors_cat + bed_cat, data = d)
+fit_int_both <- lm(log_price ~ log_sqft_living * waterfront + log_sqft_living * view_bin + bathrooms + floors_cat + bed_cat, data = d)
+
+anova(fit_3C, fit_int_wf)
+anova(fit_3C, fit_int_view)
+anova(fit_3C, fit_int_both)
+
+summary(fit_int_both)
+```
+
+```{r Analisi dei Punti Influenti e Leverage fit_3C}
+h <- hatvalues(fit_3C)
+rstud <- rstudent(fit_3C)
+cook <- cooks.distance(fit_3C)
+p <- length(coef(fit_3C))
+n <- nrow(d)
+
+h_thr <- 2 * p / n
+cook_thr <- 4 / (n - p)
+
+par(mfrow = c(2, 2))
+plot(fit_3C, which = 5)
+
+plot(h, type = "h", main = "Leverage (Hat values)", ylab = "h_ii")
+abline(h = h_thr, col = "red", lty = 2)
+
+plot(cook, type = "h", main = "Distanza di Cook", ylab = "Cook's D")
+abline(h = cook_thr, col = "red", lty = 2)
+
+plot(fit_3C, which = 1)
+par(mfrow = c(1, 1))
+```
+
+```{r Integrazione nuove covariate}
+pos <- match(d$id, data_full$id)
+
+d$grade        <- data_full$grade[pos]
+d$condition    <- data_full$condition[pos]
+d$yr_built     <- data_full$yr_built[pos]
+d$yr_renovated <- data_full$yr_renovated[pos]
+d$lat          <- data_full$lat[pos]
+d$long         <- data_full$long[pos]
+d$zipcode      <- factor(data_full$zipcode[pos])
+d$lat_num      <- as.numeric(as.character(d$lat))
+
+res_3C <- resid(fit_3C)
+
+par(mfrow = c(2, 2))
+boxplot(res_3C ~ d$grade, col = "orange", main = "Residui vs Grade")
+abline(h = 0, col = "red", lty = 2)
+
+plot(d$lat_num, res_3C, pch = 16, col = rgb(0,0,0,0.25), main = "Residui vs Latitudine")
+abline(h = 0, col = "red", lty = 2)
+lines(lowess(d$lat_num, res_3C), col = "blue", lwd = 2)
+
+plot(d$yr_built, res_3C, pch = 16, col = rgb(0,0,0,0.25), main = "Residui vs Anno Costruzione")
+abline(h = 0, col = "red", lty = 2)
+lines(lowess(d$yr_built, res_3C), col = "blue", lwd = 2)
+
+boxplot(res_3C ~ factor(d$condition), col = "lightyellow", main = "Residui vs Condition")
+abline(h = 0, col = "red", lty = 2)
+par(mfrow = c(1, 1))
+
+```
+```{r modelli con Latitude e Grade}
+d$lat_c <- d$lat_num - mean(d$lat_num)
+
+fit_4A <- lm(log_price ~ log_sqft_living + waterfront + view_bin + 
+               bathrooms + floors_cat + bed_cat + grade, data = d)
+
+fit_4B_centrato <- lm(log_price ~ log_sqft_living + waterfront + view_bin + 
+                        bathrooms + floors_cat + bed_cat + grade + 
+                        lat_c + I(lat_c^2), data = d)
+
+summary(fit_4A)
+summary(fit_4B_centrato)
+
+anova(fit_3C, fit_4A, fit_4B_centrato)
+
+```
+```{r Diagnostica del MOdello Avanzato}
+vif(fit_4B_centrato)
+shapiro.test(rstandard(fit_4B_centrato))
+bptest(fit_4B_centrato)
+```
+
+```{r gestione outliers e punti influenti}
+r_stud <- rstudent(fit_4B_centrato)
+cook_d <- cooks.distance(fit_4B_centrato)
+
+outliers_idx <- which(abs(r_stud) > 3)
+cat("Numero di osservazioni con |residuo studentizzato| > 3:", length(outliers_idx), "\n")
+
+if(length(outliers_idx) > 0) {
+  data.frame(
+    id = d$id[outliers_idx],
+    price = d$price[outliers_idx],
+    r_student = round(r_stud[outliers_idx], 2),
+    cook_D = round(cook_d[outliers_idx], 4)
+  )
+}
+
+par(mfrow = c(1, 2))
+plot(r_stud, pch = 16, col = ifelse(abs(r_stud) > 3, "red", rgb(0,0,0,0.2)),
+     ylab = "Residui Studentizzati", xlab = "Indice", main = "Outlier (|r*| > 3)")
+abline(h = c(-3, 0, 3), col = c("blue", "red", "blue"), lty = c(2, 1, 2))
+
+plot(cook_d, type = "h", col = ifelse(cook_d > 0.02, "red", "black"),
+     ylab = "Distanza di Cook", xlab = "Indice", main = "Distanza di Cook")
+abline(h = 0.5, col = "red", lty = 2)
+par(mfrow = c(1, 1))
+```
+```{r Confronto Modello senza Outlier}
+if(length(outliers_idx) > 0) {
+  fit_no_outliers <- lm(log_price ~ log_sqft_living + waterfront + view_bin + 
+                          bathrooms + floors_cat + bed_cat + grade + 
+                          lat_c + I(lat_c^2), 
+                        data = d[-outliers_idx, ])
+  shapiro.test(rstandard(fit_no_outliers))
+}
+```
+
+```{r Previsioni sul Nuovo Immobile}
+nuova_casa <- data.frame(
+  log_sqft_living = log(2100),
+  waterfront      = factor("No", levels = levels(d$waterfront)),
+  view_bin        = factor("No", levels = levels(d$view_bin)),
+  bathrooms       = 2.5,
+  floors_cat      = factor("2", levels = levels(d$floors_cat)),
+  bed_cat         = factor("3", levels = levels(d$bed_cat)),
+  grade           = 8,
+  lat_num         = 47.62
+)
+
+nuova_casa$lat_c <- nuova_casa$lat_num - mean(d$lat_num)
+
+# Intervallo di Previsione
+pred_log <- predict(fit_4B_centrato, newdata = nuova_casa, 
+                    interval = "prediction", level = 0.95)
+cat("=== Previsione su scala logaritmica ===\n")
+print(pred_log)
+
+cat("\n=== Previsione Prezzo Reale (Stima puntuale, Lwr, Upr) ===\n")
+print(round(exp(pred_log), 0))
+
+# Intervallo di Confidenza della Media
+media_log <- predict(fit_4B_centrato, newdata = nuova_casa, 
+                     interval = "confidence", level = 0.95)
+cat("\n=== Stima della media (Confidenza 95%) ===\n")
+print(round(exp(media_log), 0))
+```
+

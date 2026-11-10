@@ -1,0 +1,547 @@
+\documentclass[11pt, a4paper]{article}
+
+% --- PACCHETTI E LINGUA ---
+\usepackage[utf8]{inputenc}
+\usepackage[italian]{babel}
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{geometry}
+\usepackage{hyperref}
+\usepackage{float}
+\usepackage{microtype}
+\usepackage{multirow}
+\usepackage{subcaption} % utile per affiancare o organizzare più immagini
+
+\geometry{
+  a4paper,
+  left=25mm,
+  right=25mm,
+  top=25mm,
+  bottom=25mm
+}
+
+\title{\textbf{Analisi di Regressione Lineare sui Prezzi Immobiliari di King County}}
+\author{\textbf{Valerio Cirami}}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section{Descrizione dei Dati e Analisi Esplorativa}
+
+\subsection{Origine del Dataset e Pre-processing}
+L'obiettivo dell'analisi è studiare come varia il prezzo di vendita delle abitazioni residenziali nella contea di King (Stato di Washington) in funzione delle caratteristiche strutturali, qualitative e geografiche degli immobili. 
+
+Il dataset originale comprende $21.613$ osservazioni. In fase di pulizia preliminare si è proceduto alla rimozione di un'osservazione anomala palese (un immobile registrato con 33 camere da letto, palese errore di imputazione) e dei valori mancanti. Per garantire la perfetta riproducibilità delle analisi, è stato estratto un campione casuale di $n = 1.000$ unità fissando il seme di generazione casuale (\texttt{set.seed(123)}).
+
+Le variabili considerate comprendono:
+\begin{itemize}
+    \item \textbf{\texttt{price}}: Variabile target, prezzo di vendita dell'immobile in dollari (\$).
+    \item \textbf{\texttt{sqft\_living}}: Superficie calpestabile dell'abitazione in piedi quadrati.
+    \item \textbf{\texttt{sqft\_lot}}: Superficie del terreno dell'immobile in piedi quadrati.
+    \item \textbf{\texttt{grade}}: Indice qualitativo della struttura e delle finiture (da 1 a 13).
+    \item \textbf{\texttt{bathrooms}} e \textbf{\texttt{bedrooms}}: Numero di bagni e camere da letto.
+    \item \textbf{\texttt{waterfront}} e \textbf{\texttt{view\_bin}}: Variabili binarie che indicano rispettivamente la presenza di affaccio diretto sul lago/mare e la presenza di una vista panoramica.
+    \item \textbf{\texttt{bed\_cat}} e \textbf{\texttt{floors\_cat}}: Raggruppamenti categoriali per numero di camere e piani.
+    \item \textbf{\texttt{lat\_num}}: Coordinata di latitudine (asse Nord-Sud della contea).
+\end{itemize}
+
+\subsection{Analisi Bivariata e Trasformazione Logaritmica}
+L'analisi delle distribuzioni marginali grezze evidenzia un'accentuata asimmetria positiva (\textit{right-skewness}) per le variabili monetarie e metriche (\texttt{price}, \texttt{sqft\_living}, \texttt{sqft\_lot}), come mostrato nella Matrice $GGpairs$ iniziale (Figura~\ref{fig:ggpairs_grezze}). Tale conformazione motiva l'adozione della trasformazione logaritmica:
+\begin{equation}
+\text{log\_price} = \log(\text{price}), \quad \text{log\_sqft\_living} = \log(\text{sqft\_living}), \quad \text{log\_sqft\_lot} = \log(\text{sqft\_lot})
+\end{equation}
+
+La trasformazione simmetrizza le distribuzioni (Figura~\ref{fig:ggpairs_trasformate}) e consente di interpretare i coefficienti del modello in termini di variazioni percentuali relative (elasticità).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{ggpairs_grezze.png}
+    \caption{Analisi Esplorativa Bivariata tra le variabili quantitative grezze ($n = 1000$).}
+    \label{fig:ggpairs_grezze}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.85\textwidth]{ggpairs_trasformate.png}
+    \caption{Analisi Esplorativa Bivariata dopo la trasformazione logaritmica ($n = 1000$).}
+    \label{fig:ggpairs_trasformate}
+\end{figure}
+
+\subsection{Analisi delle Variabili Qualitative e Geografiche}
+Dall'analisi delle relazioni bivariate con la risposta \texttt{log\_price} emergono tre evidenze fondamentali:
+\begin{enumerate}
+    \item La superficie calpestabile (\texttt{log\_sqft\_living}) presenta una forte correlazione lineare positiva con il prezzo ($\rho \approx 0.69$).
+    \item La qualità costruttiva (\texttt{grade}) mostra una relazione strettamente crescente con il valore dell'immobile.
+    \item I fattori categoriali (\texttt{waterfront}, \texttt{view\_bin}, \texttt{floors\_cat}, \texttt{bed\_cat}, \texttt{condition}) mostrano varianti sistematiche nella mediana del logaritmo del prezzo, come illustrato nei Boxplot bivariati (Figura~\ref{fig:boxplot_qualitative}).
+    \item La latitudine (\texttt{lat\_num}) evidenzia una chiara relazione non lineare di tipo curvilineo: i valori immobiliari crescono muovendosi verso nord fino a raggiungere un picco in corrispondenza dell'area metropolitana di Seattle/Bellevue, per poi flettere leggermente.
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{boxplot_qualitative.png}
+    \caption{Distribuzione di \texttt{log\_price} in funzione dei principali fattori qualitativi e strutturali.}
+    \label{fig:boxplot_qualitative}
+\end{figure}
+\section{Modelli di Regressione Lineare Semplice}
+
+Prima di procedere con la modellazione multivariata, si valuta l'impatto individuale e isolato dei principali predittori quantitativi e qualitativi sulla variabile risposta trasformata $\log(\text{price})$.
+
+\subsection{Regressore Quantitativo: Superficie Abitabile}
+Il primo modello di regressione lineare semplice considera come unico predittore il logaritmo della superficie abitabile ($\text{log\_sqft\_living}$):
+\begin{equation}
+\log(\text{price}) = \beta_0 + \beta_1 \log(\text{sqft\_living}) + \varepsilon
+\end{equation}
+\begin{table}[H]
+\centering
+\caption{Stima OLS del modello lineare semplice $\text{fit}_{1}$.}
+\label{tab:fit1}
+\resizebox{0.85\textwidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Coeff.} & \textbf{Stima ($\hat{\beta}$)} & \textbf{Std. Error} & \textbf{$t$-value} & \textbf{$p$-value} \\
+\midrule
+Intercetta ($\hat{\beta}_{0}$) & $6.62551$ & $0.21443$ & $30.90$ & $< 2 \times 10^{-16}$ *** \\
+$\log(\text{sqft\_living})$ ($\hat{\beta}_{1}$) & $0.85087$ & $0.02839$ & $29.97$ & $< 2 \times 10^{-16}$ *** \\
+\bottomrule
+\multicolumn{5}{l}{\small $R^2 = 0.4737, \quad R^2_{adj} = 0.4732, \quad RSE = 0.3963$ su $998$ g.d.l.}
+\end{tabular}%
+}
+\end{table}
+
+Essendo un modello log-log, la stima $\hat{\beta}_1 = 0.85087$ si interpreta in termini di **elasticità**: ad un incremento dell'1\% della superficie abitabile corrisponde, mediamente, un aumento del prezzo di circa lo $0.851\%$. Questo singolo predittore spiega da solo il $47.3\%$ della variabilità totale dei prezzi ($R^2_{adj} = 0.4732$).
+
+\subsection{Regressori Qualitativi Singoli}
+Si valutano separatamente due modelli di regressione semplice con i predittori bivariati di pregio geografico e visivo:
+\begin{align}
+\text{fit}_{\text{wf}}: \quad \log(\text{price}) &= \gamma_0 + \gamma_1 \text{waterfrontYes} + \varepsilon \\
+\text{fit}_{\text{view}}: \quad \log(\text{price}) &= \delta_0 + \delta_1 \text{view\_binYes} + \varepsilon
+\end{align}
+
+\begin{table}[H]
+\centering
+\caption{Stime dei modelli lineari semplici per i predittori qualitativi singoli.}
+\label{tab:fit_wf_view}
+\resizebox{0.95\textwidth}{!}{%
+\begin{tabular}{llccccc}
+\toprule
+\textbf{Modello} & \textbf{Parametro} & \textbf{Stima} & \textbf{Std. Error} & \textbf{$p$-value} & \textbf{$R^2_{adj}$} & \textbf{RSE} \\
+\midrule
+$\text{fit}_{wf}$ & Intercetta ($\hat{\gamma}_0$) & $13.02846$ & $0.01689$ & $< 2 \times 10^{-16}$ *** & \multirow{2}{*}{$0.0524$} & \multirow{2}{*}{$0.5314$} \\
+& $\text{waterfrontYes}$ ($\hat{\gamma}_1$) & $1.26697$ & $0.16890$ & $1.40 \times 10^{-13}$ *** & & \\
+\midrule
+$\text{fit}_{view}$ & Intercetta ($\hat{\delta}_0$) & $12.97891$ & $0.01713$ & $< 2 \times 10^{-16}$ *** & \multirow{2}{*}{$0.1149$} & \multirow{2}{*}{$0.5136$} \\
+& $\text{view\_binYes}$ ($\hat{\delta}_1$) & $0.61606$ & $0.05390$ & $< 2 \times 10^{-16}$ *** & & \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Entrambi i coefficienti delle variabili dummy risultano altamente significativi ($p < 0.001$). In particolare:
+\begin{itemize}
+    \item La presenza dell'affaccio sul lago ($\text{waterfront} = \text{Yes}$) incrementa il prezzo atteso mediamente di circa il $(e^{1.26697} - 1) \times 100 \approx +255\%$.
+    \item La presenza di vista panoramica ($\text{view\_bin} = \text{Yes}$) incrementa il prezzo mediamente del $(e^{0.61606} - 1) \times 100 \approx +85.2\%$.
+\end{itemize}
+
+\subsection{Diagnostica Grafica dei Modelli Semplici}
+I grafici dei residui dei tre modelli semplici (Figura~\ref{fig:diag_semplici}) evidenziano i limiti della modellazione univariata: nei modelli con sole variabili dummy si osservano bande disgiunte di residui ed elevate devianze residue ($RSE = 0.5314$ per $\text{fit}_{\text{wf}}$ e $RSE = 0.5136$ per $\text{fit}_{\text{view}}$). Per $\text{fit}_1$ si nota comunque una considerevole variabilità residua non spiegata ($RSE = 0.3963$), a conferma che nessun singolo predittore da solo è sufficiente a catturare la complessa struttura dei prezzi.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{diag_modelli_semplici.png}
+    \caption{Grafici Residuals vs Fitted e Normal Q-Q Plot per i tre modelli semplici ($\text{fit}_1$, $\text{fit}_{\text{wf}}$, $\text{fit}_{\text{view}}$).}
+    \label{fig:diag_semplici}
+\end{figure}
+\section{Modelli di Regressione Lineare Multipla}
+
+Dopo aver analizzato le relazioni semplici, si passa alla costruzione di un modello di regressione lineare multipla per spiegare simultaneamente le determinanti del prezzo di vendita degli immobili.
+
+\subsection{Integrazione di Superficie e Pregio Estetico ($\text{fit}_{2A}$ e $\text{fit}_{2B}$)}
+Si combina inizialmente la superficie abitabile ($\text{log\_sqft\_living}$) con l'indicatore di affaccio sul lago ($\text{waterfront}$), ottenendo il modello $\text{fit}_{2A}$, per poi aggiungere l'indicatore di vista panoramica ($\text{view\_bin}$), definendo $\text{fit}_{2B}$:
+\begin{align}
+\text{fit}_{2A}: \quad \log(\text{price}) &= \beta_0 + \beta_1 \log(\text{sqft\_living}) + \beta_2 \text{waterfrontYes} + \varepsilon \\
+\text{fit}_{2B}: \quad \log(\text{price}) &= \beta_0 + \beta_1 \log(\text{sqft\_living}) + \beta_2 \text{waterfrontYes} + \beta_3 \text{view\_binYes} + \varepsilon
+\end{align}
+
+\begin{table}[H]
+\centering
+\caption{Stima OLS dei modelli multipli $\text{fit}_{2A}$ e $\text{fit}_{2B}$.}
+\label{tab:fit2A_2B}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccc}
+\toprule
+\textbf{Modello} & \textbf{Predittore} & \textbf{Stima ($\hat{\beta}$)} & \textbf{Std. Error} & \textbf{$t$-value} & \textbf{$p$-value} & \textbf{RSE} \\
+\midrule
+$\text{fit}_{2A}$ & Intercetta & $6.79750$ & $0.21269$ & $31.960$ & $< 2 \times 10^{-16}$ *** & \multirow{3}{*}{$0.3895$} \\
+& $\log(\text{sqft\_living})$ & $0.82706$ & $0.02818$ & $29.346$ & $< 2 \times 10^{-16}$ *** & \\
+& $\text{waterfrontYes}$ & $0.75115$ & $0.12502$ & $6.008$ & $2.63 \times 10^{-9}$ *** & \\
+\midrule
+$\text{fit}_{2B}$ & Intercetta & $7.06515$ & $0.21091$ & $33.498$ & $< 2 \times 10^{-16}$ *** & \multirow{4}{*}{$0.3801$} \\
+& $\log(\text{sqft\_living})$ & $0.78782$ & $0.02805$ & $28.090$ & $< 2 \times 10^{-16}$ *** & \\
+& $\text{waterfrontYes}$ & $0.49925$ & $0.12700$ & $3.931$ & $9.04 \times 10^{-5}$ *** & \\
+& $\text{view\_binYes}$ & $0.30434$ & $0.04264$ & $7.138$ & $1.82 \times 10^{-12}$ *** & \\
+\bottomrule
+\multicolumn{7}{l}{\small $\text{fit}_{2A}: R^2_{adj} = 0.4911 \quad | \quad \text{fit}_{2B}: R^2_{adj} = 0.5154$}
+\end{tabular}%
+}
+\end{table}
+
+In $\text{fit}_{2B}$, la presenza dell'affaccio sul lago ($\text{waterfront} = \text{Yes}$) comporta un incremento atteso del prezzo mediamente del $(e^{0.49925} - 1) \times 100 \approx +64.7\%$, mentre la presenza di una vista panoramica ($\text{view\_bin} = \text{Yes}$) incrementa il prezzo mediamente del $(e^{0.30434} - 1) \times 100 \approx +35.6\%$, mantenendo costante la superficie abitabile.
+
+Il confronto tramite ANOVA conferma la netta superiorità di $\text{fit}_{2B}$ rispetto a $\text{fit}_{2A}$ ($F = 50.95, p = 1.82 \times 10^{-12}$), portando l'$R^2_{adj}$ al $51.54\%$ e riducendo la devianza residua.
+
+\subsection{Espansione con Servizi e Categorie Strutturali ($\text{fit}_{3A}$, $\text{fit}_{3B}$, $\text{fit}_{3C}$)}
+Analizzando i residui di $\text{fit}_{2B}$ rispetto alle altre caratteristiche dell'immobile, si nota un'ulteriore quota di variabilità associata al numero di bagni (\texttt{bathrooms}), ai piani (\texttt{floors\_cat}) e alle camere da letto (\texttt{bed\_cat}). Si procede pertanto con l'introduzione progressiva di tali variabili:
+\begin{enumerate}
+    \item $\text{fit}_{3A}$: aggiunge la variabile quantitativa continua \texttt{bathrooms}.
+    \item $\text{fit}_{3B}$: integra il fattore categoriale sui piani \texttt{floors\_cat}.
+    \item $\text{fit}_{3C}$: aggiunge il fattore categoriale sulle camere da letto \texttt{bed\_cat}.
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\caption{Confronto delle prestazioni tra le specificazioni progressive $\text{fit}_{2B}$, $\text{fit}_{3A}$, $\text{fit}_{3B}$ e $\text{fit}_{3C}$.}
+\label{tab:fit3_progression}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccc}
+\toprule
+\textbf{Modello} & \textbf{Predittori Aggiunti} & \textbf{$R^2$} & \textbf{$R^2_{adj}$} & \textbf{RSE} & \textbf{g.d.l.} & \textbf{ANOVA vs Prec. ($p$-value)} \\
+\midrule
+$\text{fit}_{2B}$ & Baseline (Living + WF + View) & $0.5168$ & $0.5154$ & $0.3801$ & $996$ & --- \\
+$\text{fit}_{3A}$ & $+\text{bathrooms}$ & $0.5250$ & $0.5231$ & $0.3770$ & $995$ & $3.81 \times 10^{-5}$ *** \\
+$\text{fit}_{3B}$ & $+\text{floors\_cat}$ & $0.5342$ & $0.5309$ & $0.3739$ & $992$ & $8.95 \times 10^{-5}$ *** \\
+$\text{fit}_{3C}$ & $+\text{bed\_cat}$ & $0.5457$ & $0.5411$ & $0.3698$ & $989$ & $7.30 \times 10^{-6}$ *** \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Stima OLS dei coefficienti del modello $\text{fit}_{3C}$.}
+\label{tab:fit3C_summary}
+\resizebox{0.88\textwidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Coeff.} & \textbf{Stima ($\hat{\beta}$)} & \textbf{Std. Error} & \textbf{$t$-value} & \textbf{$p$-value} \\
+\midrule
+Intercetta & $7.45712$ & $0.31990$ & $23.311$ & $< 2 \times 10^{-16}$ *** \\
+$\log(\text{sqft\_living})$ & $0.72568$ & $0.04846$ & $14.975$ & $< 2 \times 10^{-16}$ *** \\
+$\text{waterfrontYes}$ & $0.45846$ & $0.12427$ & $3.689$ & $0.000237$ *** \\
+$\text{view\_binYes}$ & $0.28551$ & $0.04203$ & $6.794$ & $1.88 \times 10^{-11}$ *** \\
+$\text{bathrooms}$ & $0.10017$ & $0.02798$ & $3.579$ & $0.000361$ *** \\
+$\text{floors\_cat1.5}$ & $0.14971$ & $0.04250$ & $3.523$ & $0.000446$ *** \\
+$\text{floors\_cat2}$ & $0.01856$ & $0.03097$ & $0.599$ & $0.549042$ \\
+$\text{floors\_cat>=2.5}$ & $0.23593$ & $0.07009$ & $3.366$ & $0.000792$ *** \\
+$\text{bed\_cat3}$ & $-0.19360$ & $0.03884$ & $-4.985$ & $7.33 \times 10^{-7}$ *** \\
+$\text{bed\_cat4}$ & $-0.16836$ & $0.04774$ & $-3.527$ & $0.000440$ *** \\
+$\text{bed\_cat>=5}$ & $-0.19251$ & $0.06320$ & $-3.046$ & $0.002382$ ** \\
+\bottomrule
+\multicolumn{5}{l}{\small $R^2 = 0.5457, \quad R^2_{adj} = 0.5411, \quad RSE = 0.3698$ su $989$ g.d.l.}
+\end{tabular}%
+}
+\end{table}
+
+Nel modello $\text{fit}_{3C}$, i coefficienti negativi per la variabile categoriale delle camere da letto (\texttt{bed\_cat}) indicano che, **a parità di superficie totale abitabile ($\text{sqft\_living}$)**, un numero superiore di camere frammenta lo spazio disponibile riducendo la dimensione media delle singole stanze, generando una penalizzazione marginale sul prezzo atteso.
+
+\subsection{Analisi dei Residui e Diagnostica di $\text{fit}_{3C}$}
+La diagnostica formale condotta sui residui standardizzati e sulla matrice del modello $\text{fit}_{3C}$ restituisce le seguenti evidenze:
+\begin{itemize}
+    \item \textbf{Test di Normalità (Shapiro-Wilk)}: $W = 0.99619, \, p = 0.01501$. La statistica $W$ è molto vicina a 1, indicando una buona aderenza teorica della parte centrale della distribuzione dei residui. Il $p$-value inferiore a $0.05$ è legato alla grande potenza del test su $n = 1.000$ osservazioni in presenza di lievi deviazioni sulle code estreme.
+    \item \textbf{Test di Omoschedasticità (Breusch-Pagan)}: $BP = 23.201, \, \text{df} = 10, \, p = 0.01003$. Il test evidenzia una lieve eteroschedasticità residua a livello del $5\%$.
+    \item \textbf{Multicollinearità (VIF)}: Tutti i valori di $\text{GVIF}^{1/(2 \cdot \text{Df})}$ (Tabella~\ref{tab:vif_fit3C}) risultano nettamente inferiori alla soglia critica di $2$, confermando la completa assenza di collinearità tra le variabili incluse in $\text{fit}_{3C}$.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Variance Inflation Factor (VIF) e GVIF rettificato per il modello $\text{fit}_{3C}$.}
+\label{tab:vif_fit3C}
+\resizebox{0.75\textwidth}{!}{%
+\begin{tabular}{lccc}
+\toprule
+\textbf{Variabile} & \textbf{GVIF} & \textbf{g.d.l. (Df)} & \textbf{$\text{GVIF}^{1/(2 \cdot \text{Df})}$} \\
+\midrule
+$\text{log\_sqft\_living}$ & $3.344598$ & $1$ & $1.828824$ \\
+$\text{waterfront}$ & $1.117689$ & $1$ & $1.057208$ \\
+$\text{view\_bin}$ & $1.172401$ & $1$ & $1.082775$ \\
+$\text{bathrooms}$ & $3.274795$ & $1$ & $1.809640$ \\
+$\text{floors\_cat}$ & $1.618842$ & $3$ & $1.083596$ \\
+$\text{bed\_cat}$ & $2.000900$ & $3$ & $1.122546$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Per individuare quali variabili ancora escluse possano spiegare la quota residua di variabilità, si analizzano i residui di $\text{fit}_{3C}$ rispetto a \texttt{grade}, \texttt{lat}, \texttt{yr\_built} e \texttt{condition} (Figura~\ref{fig:res_3C_covariate}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.88\textwidth]{residui_fit3C_vs_covariate.png}
+    \caption{Residui del modello $\text{fit}_{3C}$ in funzione delle covariate non incluse nel modello. La linea blu LOWESS evidenzia la netta concavità rispetto alla latitudine.}
+    \label{fig:res_3C_covariate}
+\end{figure}
+
+Dalla Figura~\ref{fig:res_3C_covariate} emergono due indicazioni diagnostiche fondamentali che guidano la successiva estensione del modello:
+\begin{enumerate}
+    \item Il boxplot rispetto a \texttt{grade} mostra un marcato andamento crescente, evidenziando come la qualità costruttiva sia una determinante primaria finora omessa.
+    \item Il grafico rispetto alla latitudine (\texttt{lat}) mostra una chiara curvatura concava (a parabola rovesciata), suggerendo la necessità di modellare la posizione geografica tramite un termine quadratico $\text{lat}^2$.
+\end{enumerate}
+\section{Modellizzazione Avanzata: Qualità Costruttiva, Geometria Geografica e Centratura}
+
+In seguito all'analisi diagnostica dei residui condotta sulla specificazione $\text{fit}_{3C}$, si procede all'estensione del modello integrando la qualità dell'immobile (\texttt{grade}) e la componente geografica espressa dalla latitudine (\texttt{lat\_num}).
+
+\subsection{Inclusione della Qualità Costruttiva ($\text{fit}_{4A}$)}
+Si introduce anzitutto l'indice di qualità strutturale e dei materiali \texttt{grade} come regressore quantitativo nel modello:
+\begin{equation}
+\text{fit}_{4A}: \quad \log(\text{price}) = \text{fit}_{3C} + \beta_{11} \text{grade} + \varepsilon
+\end{equation}
+
+L'inclusione di \texttt{grade} produce un incremento notevole della bontà di adattamento: l'$R^2_{adj}$ sale dal $54.11\%$ al $60.38\%$ ($RSE = 0.3436$), confermando che la qualità costruttiva rappresenta una determinante fondamentale del valore di mercato. La stima $\hat{\beta}_{\text{grade}} = 0.19506$ ($p < 2 \times 10^{-16}$) indica che, a parità di ogni altra caratteristica, un incremento di un punto nella classe di finitura incrementa il prezzo atteso mediamente del $(e^{0.19506} - 1) \times 100 \approx +21.5\%$.
+
+\subsection{Integrazione Lineare della Latitudine ($\text{fit}_{4B}$)}
+Convertita la latitudine in coordinata quantitativa continua (\texttt{lat\_num}), si valuta dapprima la sua inclusione in forma strettamente lineare:
+\begin{equation}
+\text{fit}_{4B}: \quad \log(\text{price}) = \text{fit}_{4A} + \beta_{12} \text{lat\_num} + \varepsilon
+\end{equation}
+
+\begin{table}[H]
+\centering
+\caption{Stima OLS dei modelli $\text{fit}_{4A}$ e $\text{fit}_{4B}$ (Latitudine Lineare).}
+\label{tab:fit4A_4B_summary}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Predittore} & \multicolumn{2}{c}{\textbf{$\text{fit}_{4A}$}} & \multicolumn{2}{c}{\textbf{$\text{fit}_{4B}$ (Lat. Lineare)}} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+& \textbf{Stima ($\hat{\beta}$)} & \textbf{$p$-value} & \textbf{Stima ($\hat{\beta}$)} & \textbf{$p$-value} \\
+\midrule
+Intercetta & $8.61993$ & $< 2 \times 10^{-16}$ *** & $-61.82216$ & $< 2 \times 10^{-16}$ *** \\
+$\log(\text{sqft\_living})$ & $0.38093$ & $1.01 \times 10^{-12}$ *** & $0.41323$ & $< 2 \times 10^{-16}$ *** \\
+$\text{waterfrontYes}$ & $0.46297$ & $6.53 \times 10^{-5}$ *** & $0.50342$ & $9.97 \times 10^{-8}$ *** \\
+$\text{view\_binYes}$ & $0.22650$ & $1.13 \times 10^{-8}$ *** & $0.25440$ & $4.78 \times 10^{-15}$ *** \\
+$\text{bathrooms}$ & $0.05640$ & $0.0318$ * & $0.05152$ & $0.0158$ * \\
+$\text{floors\_cat1.5}$ & $0.14203$ & $0.0003$ *** & $0.07579$ & $0.0188$ * \\
+$\text{floors\_cat2}$ & $-0.06549$ & $0.0269$ * & $-0.02797$ & $0.2451$ \\
+$\text{floors\_cat>=2.5}$ & $0.09323$ & $0.1588$ & $-0.01179$ & $0.8269$ \\
+$\text{bed\_cat3}$ & $-0.12799$ & $0.0005$ *** & $-0.06377$ & $0.0323$ * \\
+$\text{bed\_cat4}$ & $-0.07728$ & $0.0859$ . & $-0.05751$ & $0.1156$ \\
+$\text{bed\_cat>=5}$ & $-0.01820$ & $0.7630$ & $-0.00621$ & $0.8993$ \\
+$\text{grade}$ & $0.19506$ & $< 2 \times 10^{-16}$ *** & $0.15083$ & $< 2 \times 10^{-16}$ *** \\
+$\text{lat\_num}$ & --- & --- & $1.48247$ & $< 2 \times 10^{-16}$ *** \\
+\bottomrule
+\multicolumn{5}{l}{\small $\text{fit}_{4A}: R^2_{adj} = 0.6038, \, RSE = 0.3436 \quad | \quad \text{fit}_{4B}: R^2_{adj} = 0.7386, \, RSE = 0.2791$}
+\end{tabular}%
+}
+\end{table}
+L'introduzione della latitudine lineare incrementa fortemente la spiegazione della variabilità ($R^2_{adj} = 73.86\%$, $RSE = 0.2791$). Tuttavia, come già evidenziato dall'andamento non parametrico LOWESS dei residui, l'ipotesi di una relazione puramente lineare tra latitudine e prezzo risulta una semplificazione eccessiva.
+
+\subsection{Confronto ANOVA e Introduzione della Curvatura Geografica ($\text{fit}_{4B\_corr}$)}
+L'analisi della devianza (ANOVA) tra i modelli annidati $\text{fit}_{3C}$, $\text{fit}_{4A}$ e $\text{fit}_{4B}$ (con latitudine lineare) conferma il contributo informativo decisivo apportato sia dalla qualità costruttiva che dalla posizione Nord-Sud:
+
+\begin{table}[H]
+\centering
+\caption{Analisi della Devianza (ANOVA) per i modelli $\text{fit}_{3C}$, $\text{fit}_{4A}$ e $\text{fit}_{4B}$.}
+\label{tab:anova_fit3_fit4}
+\resizebox{0.88\textwidth}{!}{%
+\begin{tabular}{ccccccc}
+\toprule
+\textbf{Modello} & \textbf{Res. Df} & \textbf{RSS} & \textbf{Df} & \textbf{Sum of Sq} & \textbf{$F$-value} & \textbf{$p$-value} \\
+\midrule
+$\text{fit}_{3C}$ & $989$ & $135.275$ & --- & --- & --- & --- \\
+$\text{fit}_{4A}$ & $988$ & $116.661$ & $1$ & $18.614$ & $238.96$ & $< 2.2 \times 10^{-16}$ *** \\
+$\text{fit}_{4B}$ & $987$ & $76.885$ & $1$ & $39.776$ & $510.62$ & $< 2.2 \times 10^{-16}$ *** \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Per catturare la curvatura parabolica dei prezzi attorno all'area metropolitana di Seattle, si aggiunge il termine quadratico $\text{lat\_num}^2$, definendo il modello $\text{fit}_{4B\_corr}$:
+\begin{equation}
+\text{fit}_{4B\_corr}: \quad \log(\text{price}) = \text{fit}_{4B} + \beta_{13} \text{lat\_num}^2 + \varepsilon
+\end{equation}
+
+L'inclusione del termine quadratico aumenta ulteriormente il potere esplicativo, portando l'$R^2_{adj}$ al $75.26\%$ e riducendo la devianza residua standard a $RSE = 0.2715$. Sia la componente lineare ($\hat{\beta} = 318.6, p = 8.07 \times 10^{-14}$) che quella quadratica ($\hat{\beta} = -3.336, p = 1.04 \times 10^{-13}$) risultano nettamente significative, confermando la concavità della superficie di risposta dei prezzi lungo l'asse latitudinale.
+
+\subsection{Multicollinearità Strutturale e Riparametrizzazione Centrata ($\text{fit}_{4B\_centrato}$)}
+Calcolando i fattori di inflazione della varianza (VIF) nel modello $\text{fit}_{4B\_corr}$, l'elevatissima correlazione tra $\text{lat\_num}$ e $\text{lat\_num}^2$ genera una grave multicollinearità strutturale ($\text{GVIF} > 466.000$), distorcendo le stime dei coefficienti e gonfiandone gli errori standard.
+
+Per eliminare del tutto la collinearità mantenendo inalterati l'adattamento complessivo ($R^2_{adj} = 0.7526$) e le proprietà previsive del modello, si applica la **centratura rispetto alla media empirica**:
+\begin{equation}
+\text{lat\_c} = \text{lat\_num} - \overline{\text{lat\_num}}
+\end{equation}
+
+Si definisce così il modello finale riparametrato $\text{fit}_{4B\_centrato}$:
+\begin{equation}
+\text{fit}_{4B\_centrato}: \quad \log(\text{price}) = \text{fit}_{4A} + \beta_{12} \text{lat\_c} + \beta_{13} \text{lat\_c}^2 + \varepsilon
+\end{equation}
+
+\begin{table}[H]
+\centering
+\caption{Confronto del Variance Inflation Factor (GVIF) e $\text{GVIF}^{1/(2 \cdot \text{Df})}$ prima e dopo la centratura della latitudine.}
+\label{tab:vif_comparison_real}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{\textbf{Modello Non Centrato ($\text{fit}_{4B\_corr}$)}} & \multicolumn{2}{c}{\textbf{Modello Centrato ($\text{fit}_{4B\_centrato}$)}} \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+\textbf{Variabile} & \textbf{GVIF} & \textbf{$\text{GVIF}^{1/(2 \cdot \text{Df})}$} & \textbf{GVIF} & \textbf{$\text{GVIF}^{1/(2 \cdot \text{Df})}$} \\
+\midrule
+$\text{lat\_num}$ / $\text{lat\_c}$ & $4.663 \times 10^5$ & $682.897$ & $1.280976$ & $1.131802$ \\
+$\text{lat\_num}^2$ / $\text{lat\_c}^2$ & $4.663 \times 10^5$ & $682.873$ & $1.269535$ & $1.126737$ \\
+$\text{log\_sqft\_living}$ & $4.600116$ & $2.144788$ & $4.600116$ & $2.144788$ \\
+$\text{grade}$ & $2.878270$ & $1.696546$ & $2.878270$ & $1.696546$ \\
+$\text{bathrooms}$ & $3.344687$ & $1.828848$ & $3.344687$ & $1.828848$ \\
+$\text{floors\_cat}$ & $1.783400$ & $1.101222$ & $1.783400$ & $1.101222$ \\
+$\text{bed\_cat}$ & $2.178030$ & $1.138529$ & $2.178030$ & $1.138529$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Come si evince chiaramente dalla Tabella~\ref{tab:vif_comparison_real}, la centratura della latitudine rispetto alla media empirica ($\text{lat\_c} = \text{lat\_num} - \overline{\text{lat\_num}}$) abbatte istantaneamente i VIF da un livello estremo ($\text{GVIF} > 466.000$) a valori perfettamente contenuti ($\approx 1.27$), ripristinando la piena stabilità delle stime OLS e l'interpretabilità dei singoli parametri.
+
+\begin{table}[H]
+\centering
+\caption{Stima OLS dei coefficienti del modello finale riparametrato $\text{fit}_{4B\_centrato}$.}
+\label{tab:fit4B_centrato_summary}
+\resizebox{0.88\textwidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Coeff.} & \textbf{Stima ($\hat{\beta}$)} & \textbf{Std. Error} & \textbf{$t$-value} & \textbf{$p$-value} \\
+\midrule
+Intercetta & $8.67539$ & $0.24601$ & $35.264$ & $< 2 \times 10^{-16}$ *** \\
+$\log(\text{sqft\_living})$ & $0.42507$ & $0.04172$ & $10.188$ & $< 2 \times 10^{-16}$ *** \\
+$\text{waterfrontYes}$ & $0.51355$ & $0.09126$ & $5.627$ & $2.38 \times 10^{-8}$ *** \\
+$\text{view\_binYes}$ & $0.22655$ & $0.03132$ & $7.234$ & $9.42 \times 10^{-13}$ *** \\
+$\text{bathrooms}$ & $0.04266$ & $0.02076$ & $2.055$ & $0.0402$ * \\
+$\text{floors\_cat1.5}$ & $0.07181$ & $0.03134$ & $2.292$ & $0.0221$ * \\
+$\text{floors\_cat2}$ & $-0.02987$ & $0.02340$ & $-1.277$ & $0.2021$ \\
+$\text{floors\_cat>=2.5}$ & $-0.02689$ & $0.05247$ & $-0.513$ & $0.6084$ \\
+$\text{bed\_cat3}$ & $-0.05079$ & $0.02900$ & $-1.752$ & $0.0801$ . \\
+$\text{bed\_cat4}$ & $-0.05782$ & $0.03553$ & $-1.628$ & $0.1039$ \\
+$\text{bed\_cat>=5}$ & $-0.01745$ & $0.04771$ & $-0.366$ & $0.7147$ \\
+$\text{grade}$ & $0.15078$ & $0.01242$ & $12.138$ & $< 2 \times 10^{-16}$ *** \\
+$\text{lat\_c}$ & $1.27170$ & $0.06967$ & $18.253$ & $< 2 \times 10^{-16}$ *** \\
+$\text{I(lat\_c}^2)$ & $-3.33584$ & $0.44226$ & $-7.543$ & $1.04 \times 10^{-13}$ *** \\
+\bottomrule
+\multicolumn{5}{l}{\small $R^2 = 0.7559, \quad R^2_{adj} = 0.7526, \quad RSE = 0.2715$ su $986$ g.d.l.}
+\end{tabular}%
+}
+\end{table}
+Il modello finale $\text{fit}_{4B\_centrato}$ spiega il $75.26\%$ della variabilità complessiva dei prezzi stimati sul dataset, riducendo l'errore residuo standard a $RSE = 0.2715$.
+\section{Diagnostica Avanzata, Outlier e Punti Influenti}
+
+In questa sezione si conduce la diagnostica formale sul modello finale $\text{fit}_{4B\_centrato}$ per verificare il rispetto delle assunzioni classiche della regressione lineare OLS e valutare l'impatto di eventuali osservazioni anomale o influenti sulle stime.
+
+\subsection{Analisi Grafica dei Residui e Test Formali}
+I test statistici formali condotti sui residui di $\text{fit}_{4B\_centrato}$ restituiscono un quadro diagnostico chiaro:
+
+\begin{itemize}
+    \item \textbf{Test di Normalità (Shapiro-Wilk)}: 
+    \begin{equation}
+    W = 0.9958, \quad p\text{-value} = 0.0084
+    \end{equation}
+    La statistica $W \approx 0.996$ dimostra un'elevata aderenza della massa centrale dei residui alla distribuzione normale. Sebbene l'ipotesi nulla venga rifiutata al livello $\alpha = 0.05$ a causa dell'elevata potenza del test su $n = 1.000$ osservazioni e di lievi scostamenti sulle code estreme, in virtù del \textbf{Teorema del Limite Centrale (TLC)} l'inferenza condotta sui coefficienti ($t$-test e $F$-test) rimane asintoticamente valida.
+
+    \item \textbf{Test di Omoschedasticità (Breusch-Pagan)}: 
+    \begin{equation}
+    BP = 28.883, \quad \text{df} = 13, \quad p\text{-value} = 0.0068
+    \end{equation}
+    Il test di Breusch-Pagan evidenzia una lieve eteroschedasticità residua al livello del $1\%$, legata alla maggiore dispersione dei prezzi osservata nella fascia alta degli immobili di pregio.
+\end{itemize}
+
+\subsection{Identificazione degli Outlier e Analisi di Influenza}
+Attraverso lo studio dei residui studentizzati ($r^*_i$) si identificano esattamente $12$ osservazioni che superano la soglia critica di $|r^*_i| > 3$ (Figura~\ref{fig:outliers_diag}), pari a circa l'$1.2\%$ del campione totale.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.95\textwidth]{outliers_diagnostica.png}
+    \caption{A sinistra: Distribuzione dei residui studentizzati del modello $\text{fit}_{4B\_centrato}$ con evidenziazione dei 12 outlier ($|r^*_i| > 3$). A destra: Distanza di Cook ($D_i$) per ciascuna osservazione.}
+    \label{fig:outliers_diag}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Elenco dettagliato delle 12 osservazioni individuate come outlier nei residui ($|r^*_i| > 3$).}
+\label{tab:outliers_list}
+\resizebox{0.95\textwidth}{!}{%
+\begin{tabular}{lcccc}
+\toprule
+\textbf{ID Immobile} & \textbf{Prezzo Effettivo (\$)} & \textbf{Residuo Studentizzato ($r^*_i$)} & \textbf{Distanza di Cook ($D_i$)} & \textbf{Diagnosi} \\
+\midrule
+4391600065 & \$330.000 & $4.56$ & $0.0281$ & Sottostimato \\
+4067600275 & \$630.000 & $4.34$ & $0.0102$ & Sottostimato \\
+3883800011 & \$82.000 & $-3.88$ & $0.0093$ & Sovrastimato \\
+9808700025 & \$1.500.000 & $3.83$ & $0.0062$ & Sottostimato \\
+5101403915 & \$970.000 & $3.75$ & $0.0119$ & Sottostimato \\
+3421069049 & \$565.000 & $3.57$ & $0.0219$ & Sottostimato \\
+9809000020 & \$1.940.000 & $3.33$ & $0.0151$ & Sottostimato \\
+5016003230 & \$169.317 & $-3.24$ & $0.0164$ & Sovrastimato \\
+40000471   & \$170.000 & $-3.19$ & $0.0100$ & Sovrastimato \\
+3738000070 & \$1.712.750 & $3.05$ & $0.0117$ & Sottostimato \\
+6684500040 & \$725.000 & $3.03$ & $0.0061$ & Sottostimato \\
+3867400180 & \$715.000 & $3.01$ & $0.0170$ & Sottostimato \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Per valutare se tali osservazioni anomale esercitino un'influenza indebita sulle stime dei coefficienti, si analizza la **Distanza di Cook** ($D_i$). Il valore massimo registrato nell'intero campione è $D_{\max} = 0.0281$ (in corrispondenza dell'immobile ID \texttt{4391600065}), ampiamente inferiore alla soglia convenzionale di allarme ($0.5$).
+
+\subsection{Verifica di Robustezza}
+A conferma della scarsa influenza di tali punti, la re-stima del modello sull'intero campione privato dei $12$ outlier ($\text{fit}_{no\_outliers}$) produce un lieve incremento della statistica di Shapiro-Wilk a $W = 0.99621$ ($p = 0.01665$), mantenendo tuttavia inalterati i segni, l'ordine di grandezza e i livelli di significatività di tutti i coefficienti della regressione.
+
+Si conclude che le $12$ osservazioni rappresentano mere fluttuazioni fisiologiche del mercato immobiliare e non punti influenti dannosi; si decide pertanto di conservare il campione completo ($n = 1.000$) per preservare la generalizzabilità del modello.
+
+\section{Previsione Puntuale e Valutazione Economica}
+
+Per dimostrare l'utilità applicativa del modello finale $\text{fit}_{4B\_centrato}$, si effettua la stima del prezzo di mercato per un nuovo immobile target caratterizzato dal seguente profilo immobiliare:
+\begin{itemize}
+    \item Superficie abitabile: $2.100 \text{ sqft}$ ($\log(\text{sqft\_living}) = \log(2100) \approx 7.6497$);
+    \item Posizione geografica: Latitudine $47.62$ ($\text{lat\_c} = 47.62 - \overline{\text{lat}}$);
+    \item Caratteristiche interne: $2.5$ bagni, $2$ piani (\texttt{floors\_cat = "2"}), $3$ camere da letto (\texttt{bed\_cat = "3"});
+    \item Qualità e dotazioni: Indice di finitura $\text{grade} = 8$, assenza di affaccio sull'acqua (\texttt{waterfront = "No"}) e di vista panoramica (\texttt{view\_bin = "No"}).
+\end{itemize}
+
+\subsection{Stima Puntuale e Intervalli di Confidenza e Previsione}
+Applicando l'operatore di esponenziazione $e^{\hat{y}}$ per trasformare le stime dalla scala logaritmica alla scala monetaria originaria (\$), si ottengono i valori riportati in Tabella~\ref{tab:previsione_target}.
+
+\begin{table}[H]
+\centering
+\caption{Valutazione economica e intervalli al $95\%$ di confidenza e previsione per l'immobile target.}
+\label{tab:previsione_target}
+\resizebox{0.95\textwidth}{!}{%
+\begin{tabular}{lccc}
+\toprule
+\textbf{Tipologia di Stima} & \textbf{Valore Puntuale (\$)} & \textbf{Limite Inferiore ($95\%$)} & \textbf{Limite Superiore ($95\%$)} \\
+\midrule
+\textbf{Valore Atteso Medio} (Confidenza) & \$554.095 & \$532.062 & \$577.040 \\
+\textbf{Singola Compravendita} (Previsione) & \$554.095 & \$324.722 & \$945.488 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Interpretazione Economico-Statistica}
+L'analisi dei risultati evidenzia un'importante distinzione metodologica tra i due intervalli:
+\begin{enumerate}
+    \item \textbf{Intervallo di Confidenza al $95\%$ (\$532.062 - \$577.040)}: Misura l'incertezza legata alla stima della *media ponderata* del valore di mercato per la popolazione di tutti gli immobili con le medesime caratteristiche. L'ampiezza contenuta dell'intervallo ($\pm 4.1\%$) riflette l'elevata precisione raggiunta dal modello $\text{fit}_{4B\_centrato}$ grazie all'ampio campione ($n = 1.000$).
+    \item \textbf{Intervallo di Previsione al $95\%$ (\$324.722 - \$945.488)}: Misura l'incertezza legata al prezzo di compravendita di *un singolo specifico immobile*. L'ampiezza nettamente maggiore include, oltre all'incertezza sui parametri, la variabilità residua stocastica del mercato ($\hat{\sigma}^2 = 0.2715^2$), catturando aspetti idiosincratici non osservabili (es. urgenza di vendita, capacità di contrattazione delle parti).
+\end{enumerate}
+
+\section{Conclusioni}
+
+Il percorso di modellazione statistica condotto sul mercato immobiliare ha permesso di sviluppare una specificazione parsimoniosa, altamente performante e metodologicamente rigorosa.
+
+\subsection{Sintesi dei Risultati Chiave}
+\begin{itemize}
+    \item \textbf{Determinanti Primarie}: La dimensione dell'immobile ($\log(\text{sqft\_living})$) e la qualità costruttiva (\texttt{grade}) rappresentano i pilastri fondamentali del valore residenziale, spiegando da sole oltre il $60\%$ della variabilità dei prezzi.
+    \item \textbf{Geometria Geografica}: L'introduzione della latitudine centrata in forma quadratica ($\text{lat\_c}$ e $\text{lat\_c}^2$) ha consentito di modellare la concavità spaziale dei prezzi attorno all'area metropolitana di Seattle, portando l'$R^2_{adj}$ finale al $75.26\%$.
+    \item \textbf{Risoluzione della Multicollinearità}: La centratura empirica della latitudine ha abbattuto i fattori di inflazione della varianza dai livelli patologici iniziali ($\text{GVIF} > 466.000$) a valori di assoluta stabilità ($\text{GVIF} \approx 1.27$), preservando la stima dei coefficienti.
+    \item \textbf{Robustezza e Parsimonia}: L'analisi dei residui studentizzati e della Distanza di Cook ($D_{\max} = 0.0281$) ha confermato l'assenza di punti influenti dannosi, motivando al contempo l'esclusione di predittori ridondanti quali \texttt{condition} e \texttt{yr\_built}.
+\end{itemize}
+
+In conclusione, il modello $\text{fit}_{4B\_centrato}$ si configura come uno strumento solido sia per fini di valutazione peritale e stima d'asse, sia per decisioni strategiche di investimento immobiliare.
+\end{document}

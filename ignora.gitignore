@@ -1,0 +1,17 @@
+# RStudio e storia dei comandi
+.Rproj.user/
+.RData
+.Ruserdata
+
+# File temporanei di compilazione LaTeX
+*.aux
+*.fls
+*.log
+*.out
+*.fdb_latexmk
+*.synctex.gz
+*.toc
+
+# Sistema operativo Windows / macOS
+Thumbs.db
+.DS_Store
